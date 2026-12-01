@@ -103,6 +103,23 @@ const TABS = {
   },
 };
 
+// ---------- Pre-Publish Review (owner rule 2026-12-01: shown before every share) ----------
+function reviewHTML(r, compact = false) {
+  if (!r) return `<div class="card small" style="margin-top:12px;border:1px solid #ff8a80"><b style="color:#ff8a80">Keine Pre-Publish Review</b><div class="mute">Ohne Prüfung nicht posten.</div></div>`;
+  const cls = { 'Sofort posten': 'ok', 'Noch optimieren': 'warn', 'Lieber warten': 'off' }[r.empfehlung] || '';
+  const row = (k, v) => `<div class="row" style="padding:3px 0;align-items:flex-start"><span class="mute" style="width:42%">${k}</span><span class="grow">${v}</span></div>`;
+  const chk = c => c ? `${c.ok ? '✅' : '❌'} ${esc(c.note)}` : '–';
+  const list = a => (a || []).map(esc).join('<br>');
+  return `<div class="card small" style="margin-top:12px">
+    <div class="row"><b class="grow">Pre-Publish Review</b><span class="pill ${cls}">${esc(r.empfehlung)}</span></div>
+    ${row('Erfolgsquote', `<b>${esc(r.erfolgsquote)}</b> – ${esc(r.begruendung)}`)}
+    ${compact ? '' : row('Zielgruppe', esc(r.zielgruppe))}
+    ${row('Stärken', list(r.staerken))}${row('Schwächen', list(r.schwaechen))}
+    ${row('Sättigung', esc(r.saettigung))}${row('Hook', esc(r.hook))}${row('Retention-Risiko', esc(r.retention_risiko))}
+    ${compact ? '' : row('Hooks im Verlauf', list(r.hooks_im_verlauf)) + row('Stimme', chk(r.voice_check)) + row('Details', chk(r.details_check)) + row('Kamera ohne Cuts', chk(r.kamera_ohne_cuts))}
+  </div>`;
+}
+
 // ---------- detail sheets ----------
 const prepared = {};   // id|lang -> File (prefetched so the share happens inside the tap)
 async function prepare(v, lang) {
@@ -120,9 +137,10 @@ function videoSheet(id, lang) {
     <div class="mute small" style="margin:4px 0 10px">${fmtDate(v.date)} · ${v.files[lang].mb} MB</div>
     ${Object.keys(v.files).length > 1 ? `<div class="seg">${Object.keys(v.files).map(k => `<button data-lang="${k}" class="${k === lang ? 'on' : ''}">${k === 'de' ? 'Deutsch' : 'Englisch'}</button>`).join('')}</div>` : ''}
     <video class="player" src="${esc(v.files[lang].src)}" controls playsinline preload="metadata"></video>
+    ${reviewHTML(v.review)}
     <div class="btns">
-      <button class="btn tiktok" data-share="tiktok" disabled>TikTok öffnen</button>
-      <button class="btn insta" data-share="instagram" disabled>Instagram öffnen</button>
+      <button class="btn tiktok" data-share="tiktok" disabled>TikTok öffnen${v.review?.empfehlung && v.review.empfehlung !== 'Sofort posten' ? ' (trotz Empfehlung)' : ''}</button>
+      <button class="btn insta" data-share="instagram" disabled>Instagram öffnen${v.review?.empfehlung && v.review.empfehlung !== 'Sofort posten' ? ' (trotz Empfehlung)' : ''}</button>
     </div>
     <div class="mute small" id="prep" style="margin-top:8px">Video wird vorbereitet …</div>
     ${v.note ? `<div class="pill warn" style="margin-top:10px">${esc(v.note)}</div>` : ''}

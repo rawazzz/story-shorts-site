@@ -106,6 +106,7 @@ function conceptCard(c, D2) {
     <div class="small" style="margin-top:6px">${esc(c.logline)}</div>
     <div class="mute small" style="margin-top:6px">${esc(c.reason || '')}</div>
     ${c.opportunity ? `<div class="mute small" style="margin-top:4px">Chance: ${esc(c.opportunity)}</div>` : ''}
+    ${reviewHTML(c.review, true)}
     <div class="row small" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="pill">${esc(st)}</span><span class="pill">Aufwand ${esc({ low: 'gering', medium: 'mittel', high: 'hoch' }[c.complexity] || '–')}</span><span class="pill">${esc(c.platform || '')}</span>${t ? `<span class="pill" data-trend="${esc(t.id)}">Trend: ${esc(t.name)} · ${t.score ?? '–'}</span>` : ''}</div></div>`;
 }
 
