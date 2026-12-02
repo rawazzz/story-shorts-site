@@ -190,7 +190,10 @@ const prepared = {};   // id|lang -> File (prefetched so the share happens insid
 async function prepare(v, lang) {
   const key = v.id + '|' + lang; if (prepared[key]) return prepared[key];
   const r = await fetch(v.files[lang].src); if (!r.ok) throw new Error('Video nicht gefunden');
-  const b = await r.blob();
+  const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader ? r.body.getReader() : null; let b;
+  if (rd) { const parts = []; let got = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;   // progress for the user
+      const el = document.getElementById('prep'); if (el && tot) el.textContent = `Video wird geladen … ${Math.round(100 * got / tot)} %`; }
+    b = new Blob(parts, { type: 'video/mp4' }); } else b = await r.blob();
   return prepared[key] = new File([b], `${v.id}.${lang}.mp4`, { type: 'video/mp4' });
 }
 function videoSheet(id, lang) {
@@ -204,15 +207,16 @@ function videoSheet(id, lang) {
     <video class="player" src="${esc(v.files[lang].src)}" controls playsinline preload="metadata"></video>
     ${reviewHTML(v.review)}
     <div class="btns">
-      <button class="btn tiktok" data-share="tiktok" disabled>TikTok öffnen${v.review?.empfehlung && v.review.empfehlung !== 'Sofort posten' ? ' (trotz Empfehlung)' : ''}</button>
-      <button class="btn insta" data-share="instagram" disabled>Instagram öffnen${v.review?.empfehlung && v.review.empfehlung !== 'Sofort posten' ? ' (trotz Empfehlung)' : ''}</button>
+      <button class="btn tiktok" data-share="tiktok">TikTok öffnen</button>
+      <button class="btn insta" data-share="instagram">Instagram öffnen</button>
+      <button class="btn" data-share="youtube" style="background:#e62117;color:#fff">YouTube öffnen</button>
     </div>
     <div class="mute small" id="prep" style="margin-top:8px">Video wird vorbereitet …</div>
     ${v.note ? `<div class="pill warn" style="margin-top:10px">${esc(v.note)}</div>` : ''}
     <h2>Caption TikTok / Instagram</h2>
     <div class="caption">${esc(v.captions.tiktok)}</div>
     <div class="btns"><button class="btn ghost" data-copy="tiktok">Caption kopieren</button></div>
-    ${v.captions.youtube_title ? `<h2>YouTube (läuft automatisch, privat)</h2><div class="caption">${esc(v.captions.youtube_title)}</div>` : ''}
+    ${v.captions.youtube_title ? `<h2>YouTube-Titel</h2><div class="caption">${esc(v.captions.youtube_title)}</div><div class="btns"><button class="btn ghost" data-copy="youtube_title">Titel kopieren</button></div>` : ''}
     <h2>Status</h2>
     <div class="card">${['tiktok', 'instagram', 'youtube'].map(p => `
       <div class="row" style="padding:6px 0"><span class="grow">${PLAT[p]}</span>
@@ -221,14 +225,14 @@ function videoSheet(id, lang) {
   body.dataset.id = v.id; body.dataset.lang = lang;
   prepare(v, lang).then(() => {
     if (body.dataset.id !== v.id) return;
-    body.querySelectorAll('[data-share]').forEach(b => b.disabled = false);
     $('#prep').textContent = 'Bereit: Ein Tipp kopiert die Caption und öffnet das Teilen-Menü mit dem Video.';
   }).catch(e => { $('#prep').textContent = 'Video konnte nicht geladen werden: ' + e.message; });
 }
 async function share(plat) {
   const body = $('#sheet-body'), v = D.videos.find(x => x.id === body.dataset.id), lang = body.dataset.lang;
   const file = prepared[v.id + '|' + lang];
-  const cap = v.captions[plat] || v.captions.tiktok;
+  if (!file) { toast('Video lädt noch – gleich nochmal tippen (Fortschritt unter den Buttons)'); prepare(v, lang).catch(() => {}); return; }   // the share sheet must open inside the tap, so the file has to be ready
+  const cap = plat === 'youtube' ? (v.captions.youtube_title || v.captions.tiktok) : (v.captions[plat] || v.captions.tiktok);
   const copied = await copy(cap);
   if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file] }); toast(copied ? `Caption kopiert – in ${PLAT[plat]} einfügen` : `Video geteilt`); }
