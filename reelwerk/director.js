@@ -62,10 +62,15 @@ TABS.director = function () {
   title.textContent = 'AI Director';
   if (DIR.err) return `<div class="dir"><div class="dcard small" style="border:1px solid #a78bfa">${esc(DIR.err)}</div></div>`;
   if (!DIR.list.length) return '<div class="dir"><div class="empty">Noch keine Director-Analyse. Am PC: python tools/director.py analyze &lt;reel&gt;</div></div>';
-  const d = DIR.list.find(x => x.video === DIR.sel) || DIR.list[0], a = d.analyse;
-  const pick = `<div class="dpick">${DIR.list.map(x => `<button data-dsel="${esc(x.video)}" class="${x.video === d.video ? 'on' : ''}">${esc(x.video.replace(/^\d{4}-\d{2}-\d{2}-/, ''))}<i>${x.analyse ? x.analyse.viral_score : '–'}</i></button>`).join('')}</div>`;
+  const d = DIR.list.find(x => x.video === DIR.sel) || DIR.list.find(x => x.review_kopie && x.freigabe_offen !== false) || DIR.list[0], a = d.analyse;
+  const pick = `<div class="dpick">${DIR.list.map(x => `<button data-dsel="${esc(x.video)}" class="${x.video === d.video ? 'on' : ''}">${x.review_kopie && x.freigabe_offen !== false ? '🎬 ' : ''}${esc(x.video.replace(/^\d{4}-\d{2}-\d{2}-/, ''))}<i>${x.analyse ? x.analyse.viral_score : '–'}</i></button>`).join('')}</div>`;
   const reqs = DIR.requests.filter(r => r.video_id === d.video).slice(0, 3);
   return `<div class="dir">${pick}
+    ${d.review_kopie && d.freigabe_offen !== false ? `<h2>🎬 Review – wartet auf deine Freigabe</h2><div class="dcard">
+      ${d._reviewUrl ? `<video class="player" controls playsinline preload="metadata" src="${esc(d._reviewUrl)}"></video>` : '<div class="mute small">Video wird geladen …</div>'}
+      <div class="mute small" style="margin:6px 0">Fertig produziert ${dAgo(d.review_kopie.zeit)} · VIRAL SCORE ${a ? a.viral_score : '–'} · alle automatischen Prüfungen bestanden. Erst nach deiner Freigabe erscheint es unter „Veröffentlichen“.</div>
+      <input id="dnote" placeholder="Notiz (optional, z. B. was geändert werden soll)">
+      <div class="btns" style="grid-template-columns:1fr 1fr"><button class="btn dbtn" data-dreq="freigabe">✅ Freigeben</button><button class="btn ghost" data-dreq="ablehnen">Ablehnen</button></div></div>` : ''}
     <div class="dhero">${ring(a ? a.viral_score : null)}
       <div class="dhl">VIRAL SCORE</div><div class="mute small">${esc(dBand(a && a.viral_score))}</div>
       ${a ? `<div class="dsub2"><span>Produktionsqualität <b>${a.produktionsqualitaet}</b></span><span>Potenzial-Score <b>${a.potenzial_score}</b></span></div>` : ''}
@@ -77,11 +82,6 @@ TABS.director = function () {
     <h2>Die 3 größten Schwachstellen</h2>
     ${a.schwaechen.length ? a.schwaechen.map((w, i) => `<div class="dcard dweak"><div class="row"><b class="grow">${i + 1}. ${esc(w.bereich)}: ${esc(w.kriterium)}</b>${w.zeit ? `<span class="pill">${esc(w.zeit)}</span>` : ''}</div>
       <div class="mute small">${esc(w.beleg)} · ${esc(w.art)}</div><div class="dfix">→ ${esc(w.fix || '')}</div></div>`).join('') : '<div class="dcard mute">Keine Schwachstelle gemessen.</div>'}` : ''}
-    ${d.review_kopie && d.freigabe_offen !== false ? `<h2>Wartet auf deine Freigabe</h2><div class="dcard">
-      ${d._reviewUrl ? `<video class="player" controls playsinline preload="metadata" src="${esc(d._reviewUrl)}"></video>` : '<div class="mute small">Video wird geladen …</div>'}
-      <div class="mute small" style="margin:6px 0">Fertig produziert ${dAgo(d.review_kopie.zeit)} · VIRAL SCORE ${a ? a.viral_score : '–'} · alle automatischen Prüfungen bestanden. Erst nach deiner Freigabe erscheint es unter „Veröffentlichen“.</div>
-      <input id="dnote" placeholder="Notiz (optional, z. B. was geändert werden soll)">
-      <div class="btns" style="grid-template-columns:1fr 1fr"><button class="btn dbtn" data-dreq="freigabe">✅ Freigeben</button><button class="btn ghost" data-dreq="ablehnen">Ablehnen</button></div></div>` : ''}
     <div class="btns"><button class="btn dbtn" data-dreq="analyse">Analyse jetzt</button><button class="btn ghost" data-dreq="zyklus">Verbesserungszyklus starten</button></div>
     ${reqs.length ? `<div class="dcard small">${reqs.map(r => `<div class="dkv"><span>${esc(r.aktion)} · ${dAgo(r.created_at)}</span><b>${esc(r.status)}${r.result ? ' – ' + esc(r.result) : ''}</b></div>`).join('')}</div>` : ''}
     <h2>Live</h2>${monitor(d)}
