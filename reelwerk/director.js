@@ -120,7 +120,7 @@ document.addEventListener('click', async e => {
     const note = ($('#dnote') || {}).value || null;
     if (t.dataset.dreq === 'ablehnen' && !note) { t.disabled = false; toast('Bitte kurz notieren, was nicht passt'); return; }
     const r = await SB.from('director_requests').insert({ video_id: DIR.sel, aktion: t.dataset.dreq, note });
-    toast(r.error ? 'Ging nicht: ' + r.error.message : (DIR.worker && Date.now() - new Date(DIR.worker).getTime() < 120000 ? (t.dataset.dreq === 'freigabe' ? 'Freigegeben – in ca. 15 Min. unter „Veröffentlichen“' : 'Angefordert – der PC-Worker arbeitet es ab') : 'Angefordert – wird verarbeitet, sobald der PC an ist (Worker alle 15 Min.)'), 5000);
+    toast(r.error ? 'Ging nicht: ' + r.error.message : (DIR.worker && Date.now() - new Date(DIR.worker).getTime() < 120000 ? (t.dataset.dreq === 'freigabe' ? 'Freigegeben – in ca. 1 Min. unter „Veröffentlichen“' : 'Angefordert – der PC arbeitet es gleich ab') : 'Angefordert – wird verarbeitet, sobald der PC an ist'), 5000);
     await loadDirector(); render();
   }
 });
