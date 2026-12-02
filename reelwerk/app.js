@@ -39,13 +39,23 @@ function postingNowHTML(P, plat) {
   const cur = k.werte[i0], best = today.reduce((b, i) => k.werte[i] > k.werte[b] ? i : b, i0), bt = slotTime(best), mins = Math.max(0, (best - i0) * k.schritt_min - (toMin(now.iso) - toMin(k.ab)) % k.schritt_min);
   const word = v => v >= 8 ? 'sehr gut' : v >= 6.5 ? 'gut' : v >= 5 ? 'okay' : 'schwach', col = v => v >= 8 ? 'var(--green)' : v >= 6.5 ? '#9be37b' : v >= 5 ? '#f2c94c' : '#ff8a80';
   const inT = mins < 30 ? 'jetzt!' : `in ${Math.floor(mins / 60) ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min`;
+  // day plan (Rawaz 03.12.: 4 videos a day, not all at 22:00): the 4 best slots from now on, at least 2 h apart; if the day is
+  // almost over, the rest comes from tomorrow. Slots already used = videos marked as published today on this platform.
+  const pick = [], tomorrow = []; for (let i = today.length ? today[today.length - 1] + 1 : i0; i < k.werte.length && tomorrow.length < 48; i++) tomorrow.push(i);
+  for (const pool of [today, tomorrow]) for (const i of pool.slice().sort((a, b) => k.werte[b] - k.werte[a] || a - b)) { if (pick.length === 4) break; if (pick.every(j => Math.abs(j - i) * k.schritt_min >= 120)) pick.push(i); }
+  pick.sort((a, b) => a - b);
+  const postedToday = Object.values(STATUS).filter(st => st[plat] && String(st[plat]).slice(0, 10) === now.date).length;
+  const left = Math.max(0, 4 - postedToday);
+  const plan = pick.slice(0, left).map((i, n) => { const st = slotTime(i), m = Math.max(0, (i - i0) * k.schritt_min - (toMin(now.iso) - toMin(k.ab)) % k.schritt_min);
+    return `<div class="row" style="padding:4px 0;${n === 0 ? 'font-weight:700' : ''}"><span class="grow">${postedToday + n + 1}. Video · ${st.date === now.date ? '' : 'morgen '}${st.hm} Uhr</span><span class="mute" style="margin-right:8px">${m < 30 ? 'jetzt' : 'in ' + (Math.floor(m / 60) ? Math.floor(m / 60) + ' h ' : '') + (m % 60) + ' min'}</span><b style="color:${col(k.werte[i])}">${k.werte[i]}/10</b></div>`; }).join('');
   const max = Math.max(...today.map(i => k.werte[i]), 1);
-  const bars = today.map(i => `<i title="${slotTime(i).hm}" style="flex:1;height:${Math.round(8 + 46 * k.werte[i] / max)}px;background:${i === best ? 'var(--green)' : i === i0 ? 'var(--accent)' : 'var(--card2)'};border-radius:3px"></i>`).join('');
+  const bars = today.map(i => `<i title="${slotTime(i).hm}" style="flex:1;height:${Math.round(8 + 46 * k.werte[i] / max)}px;background:${pick.includes(i) ? 'var(--green)' : i === i0 ? 'var(--accent)' : 'var(--card2)'};border-radius:3px"></i>`).join('');
   return `<div class="card small" id="postnow">
     <div class="seg" style="margin-bottom:8px">${Object.entries(P.plattformen).map(([id, p]) => `<button data-pnow="${id}" class="${id === plat ? 'on' : ''}">${esc(p.label.replace(' Reels', '').replace(' Shorts', ''))}</button>`).join('')}</div>
     <div class="row"><span class="grow">🕒 <b>Jetzt (${now.hm})</b></span><b style="color:${col(cur)}">${cur}/10 · ${word(cur)}</b></div>
     <div class="row" style="margin-top:6px"><span class="grow">⭐ <b>Beste Zeit heute</b></span><b>${bt.hm} Uhr · ${k.werte[best]}/10</b></div>
     <div class="mute" style="margin-top:2px;text-align:right">${best === i0 ? 'Jetzt ist die beste Zeit für heute – posten!' : inT}</div>
+    <div style="margin-top:10px"><b>📅 Dein Plan heute (4 Videos)</b>${postedToday ? `<div class="mute">${postedToday} schon gepostet</div>` : ''}${plan || '<div class="mute">Alle 4 Videos für heute gepostet 🎉</div>'}</div>
     <div style="display:flex;align-items:flex-end;gap:2px;height:56px;margin-top:8px">${bars}</div>
     <div class="row mute" style="margin-top:2px"><span class="grow">${now.hm}</span><span>24:00</span></div>
     <div class="mute" style="margin-top:6px">${x.vorlaeufig ? 'vorläufig (noch keine 5 eigenen Videos mit Zahlen) · ' : ''}Nur Empfehlung – Reelwerk postet nichts.</div></div>`;
