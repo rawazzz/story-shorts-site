@@ -274,7 +274,109 @@ async function boot() {
     } else await loadLocal();
   } catch (e) { view.innerHTML = `<div class="empty">Daten konnten nicht geladen werden.<br>${esc(e.message)}</div>`; return; }
   document.querySelector('.tabs').hidden = false;
+  await loadQuality();
   render();
 }
 boot();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// ---------- Quality Control Center + Character Voice Library (02.12.2026) ----------
+// Shows only what the production tools really wrote: productions/*.json (status), the Quality-Control-Bot report
+// (videos/<name>.qc.json), the Voice Lock (audio/cast.json) and voices/library.json. Nothing here is computed in the app.
+const QC = { productions: [], voices: {}, master: null, confirmed: null, err: '' };
+const ST_CLS = { 'READY TO PUBLISH': 'ok', 'QUALITY APPROVED': 'ok', 'PUBLISHED': 'ok', 'ISSUES DETECTED': 'off', 'REVISION REQUIRED': 'off', 'UNDER REVIEW': 'warn', 'RE-RENDERING': 'warn', 'RENDERING': 'warn', 'AUDIO GENERATION': 'warn', 'VOICE ASSIGNMENT': 'warn', 'IN PRODUCTION': 'warn' };
+const Q_CLS = { 'PASS': 'ok', 'NOT APPLICABLE': 'ok', 'FAIL': 'off', 'NEEDS MANUAL REVIEW': 'warn', 'NOT TESTABLE': 'warn' };
+async function loadQuality() {
+  QC.err = '';
+  try {
+    if (!SB) {
+      const [q, v] = await Promise.all(['data/quality.json', 'data/voices.json'].map(u => fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null)));
+      QC.productions = q ? q.productions : []; QC.voices = v ? v.voices : {}; QC.master = v && v.master; QC.confirmed = v && v.master_bestaetigt;
+    } else {
+      const [q, v] = await Promise.all([SB.from('production_status').select('data').order('id', { ascending: false }), SB.from('voice_library').select('data')]);
+      if (q.error || v.error) throw (q.error || v.error);
+      QC.productions = q.data.map(r => r.data);
+      QC.voices = Object.fromEntries(v.data.map(r => [r.data.id, r.data]));
+      const m = Object.values(QC.voices).find(x => x.is_master); QC.master = m && m.id; QC.confirmed = m && m.master_bestaetigt;
+      const paths = Object.values(QC.voices).map(x => x.sample_path).filter(Boolean);
+      if (paths.length) { const sg = await SB.storage.from('videos').createSignedUrls(paths, 6 * 3600); (sg.data || []).forEach(x => { const vv = Object.values(QC.voices).find(y => y.sample_path === x.path); if (vv) vv.sample = x.signedUrl; }); }
+    }
+  } catch (e) { QC.err = /does not exist|PGRST205|schema cache/.test(e.message || '') ? 'Die Tabellen für Qualität und Stimmen fehlen noch: app/supabase/quality.sql einmal im Supabase SQL Editor ausführen.' : (e.message || String(e)); }
+}
+TABS.quality = function () {
+  title.textContent = 'Qualität';
+  const f = TABS.quality.seg || 'center';
+  const seg = `<div class="seg"><button data-qseg="center" class="${f === 'center' ? 'on' : ''}">Quality Control</button><button data-qseg="voices" class="${f === 'voices' ? 'on' : ''}">Stimmen</button></div>`;
+  if (QC.err) return seg + `<div class="card small" style="border:1px solid #ffb74d">${esc(QC.err)}</div>`;
+  return seg + (f === 'center' ? qcCenter() : voiceLibrary());
+};
+function qcCenter() {
+  if (!QC.productions.length) return '<div class="empty">Noch keine Produktion mit Status.</div>';
+  return QC.productions.map(p => {
+    const q = p.qc, rel = p.status === 'READY TO PUBLISH' || p.status === 'PUBLISHED';
+    const nFail = q ? q.fehler_gesamt : null;
+    return `<div class="card" data-qc="${esc(p.video)}" style="cursor:pointer">
+      <div class="row"><b class="grow">${esc(p.video)}</b><span class="pill ${ST_CLS[p.status] || ''}">${esc(p.status || '–')}</span></div>
+      <div class="mute small" style="margin-top:4px">${esc(p.detail || '')}</div>
+      <div class="row small" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+        <span class="pill">${p.cast ? p.cast.length + ' Charaktere' : 'Stimmen nicht zugewiesen'}</span>
+        <span class="pill ${p.cast && p.cast.every(c => c.locked) ? 'ok' : 'off'}">Voice Lock ${p.cast && p.cast.every(c => c.locked) ? 'aktiv' : 'fehlt'}</span>
+        ${q ? `<span class="pill ${q.ergebnis === 'APPROVED' ? 'ok' : 'off'}">QC ${esc(q.ergebnis)}</span><span class="pill">${nFail} Fehler</span>` : '<span class="pill warn">QC noch nicht gelaufen</span>'}
+        <span class="pill">${p.ueberarbeitungen || 0} Überarbeitungen</span>
+        <span class="pill ${rel ? 'ok' : 'off'}">Upload ${rel ? 'freigegeben' : 'gesperrt'}</span>
+      </div></div>`;
+  }).join('');
+}
+function qcSheet(id) {
+  const p = QC.productions.find(x => x.video === id); if (!p) return;
+  const q = p.qc, row = (k, v) => `<div class="row" style="padding:3px 0;align-items:flex-start"><span class="mute" style="width:42%">${k}</span><span class="grow">${v}</span></div>`;
+  openSheet(`
+    <div class="title2" style="font-size:18px;padding-right:40px">${esc(id)}</div>
+    <div style="margin:6px 0"><span class="pill ${ST_CLS[p.status] || ''}">${esc(p.status)}</span> <span class="mute small">${p.aktualisiert ? new Date(p.aktualisiert).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span></div>
+    <div class="card small">${row('Produktionsschritt', esc(p.detail || '–'))}${row('Überarbeitungen', p.ueberarbeitungen || 0)}
+      ${row('Veröffentlichung', p.status === 'READY TO PUBLISH' ? `freigegeben (sha256 ${esc((p.release || {}).sha256 || '').slice(0, 12)})` : 'gesperrt')}
+      ${q ? row('Geprüfte Datei', `${esc(q.datei)}<br><span class="mute">sha256 ${esc(q.sha256.slice(0, 16))}… · ${new Date(q.zeit).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</span>`) : ''}
+      ${row('MASTER VOICE', q && q.master_voice_bestaetigt ? '✅ von Rawaz bestätigt' : '❌ noch nicht bestätigt')}</div>
+    <h2>Stimmen (Voice Lock)</h2>
+    <div class="card small">${(p.cast || []).map(c => `<div class="row" style="padding:4px 0"><span class="grow"><b>${esc(c.name || c.who)}</b> <span class="mute">${esc(c.rolle || '')} · ${c.zeilen.length} Zeilen</span></span><span class="pill ${c.locked ? 'ok' : 'off'}">${esc(c.voicestudio_id || '–')}</span></div>`).join('') || '<span class="mute">noch nicht zugewiesen</span>'}</div>
+    ${p.speech ? `<h2>Natural Speech Flow</h2><div class="card small">${row('Passagen', p.speech.passagen.length + ' (zusammenhängend erzeugt)')}${row('Lange Pausen gekürzt', p.speech.pausen_gekuerzt.length)}${row('Längste Lücke', Math.max(...p.speech.luecken).toFixed(2) + ' s')}${row('Länge', p.speech.gesamt_s + ' s')}</div>` : ''}
+    ${q ? `<h2>Bewertung (12 Kategorien, keine Durchschnitte)</h2>
+    ${Object.values(q.kategorien).map(c => `<div class="card small">
+      <div class="row"><b class="grow">${esc(c.kategorie)}</b><span class="pill ${Q_CLS[c.status] || ''}">${esc(c.status)}</span></div>
+      ${c.fehler.map(e => `<div style="margin-top:6px;color:#ff8a80">✗ ${e.zeit ? `<b>${esc(e.zeit)}</b> ` : ''}${esc(e.fehler)}${e.korrektur ? `<div class="mute">→ ${esc(e.korrektur)}</div>` : ''}</div>`).join('')}
+      ${c.manuell.concat(c.nicht_testbar, c.nicht_anwendbar || []).map(m => `<div class="mute" style="margin-top:6px">? ${esc(m)}</div>`).join('')}
+      ${c.geprueft.length ? `<details style="margin-top:6px"><summary class="mute">geprüft (${c.geprueft.length})</summary>${c.geprueft.map(n => `<div class="mute">• ${esc(n)}</div>`).join('')}</details>` : ''}
+    </div>`).join('')}` : '<div class="card mute small">Der Quality-Control-Bot ist für dieses Video noch nicht gelaufen.</div>'}
+    <h2>Verlauf</h2>
+    <div class="card small">${(p.historie || []).slice().reverse().map(h => `<div class="row" style="padding:3px 0"><span class="mute" style="width:38%">${new Date(h.zeit).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</span><span class="grow"><b>${esc(h.status)}</b> ${esc(h.detail || '')}</span></div>`).join('')}</div>`);
+}
+function voiceLibrary() {
+  const V = Object.values(QC.voices); if (!V.length) return '<div class="empty">Noch keine Stimmen in der Library.</div>';
+  V.sort((a, b) => (b.id === QC.master) - (a.id === QC.master));
+  return V.map(v => `<div class="card">
+    <div class="row"><b class="grow">${v.id === QC.master ? '⭐ ' : ''}${esc(v.name)}</b><span class="pill ${v.locked ? 'ok' : 'off'}">${v.locked ? '🔒 gesperrt' : 'offen'}</span></div>
+    <div class="mute small" style="margin-top:4px">${esc(v.rolle || '')}${v.id === QC.master ? ` · MASTER VOICE ${QC.confirmed ? '(bestätigt)' : '(noch nicht von dir bestätigt)'}` : ''}</div>
+    <div class="small" style="margin-top:6px">${esc([v.profil && v.profil.geschlecht, v.profil && v.profil.alter, v.profil && v.profil.persoenlichkeit].filter(Boolean).join(' · '))}</div>
+    ${v.sample ? `<audio controls preload="none" src="${esc(v.sample)}" style="width:100%;margin-top:8px"></audio>` : '<div class="mute small" style="margin-top:6px">Keine Hörprobe</div>'}
+    <details style="margin-top:6px"><summary class="small">Einstellungen</summary><div class="small mute">
+      Voice ID ${esc(v.voicestudio_id)} (${esc(v.voicestudio_name)}) · Modell ${esc(v.tts_model)} · ${esc(v.kind)}<br>
+      Seed ${esc(v.seed)} · Tempo ${esc(v.stretch)} · Tonhöhe ${esc(v.messung.f0_median_hz)} Hz (Spanne ${esc(v.messung.f0_spanne_hz)} Hz) · Helligkeit ${esc(v.messung.helligkeit_hz)} Hz<br>
+      Akzent ${esc(v.profil && v.profil.akzent || '–')} · Ausdruck ${esc(v.profil && v.profil.ausdruck || '–')}<br>
+      ${v.verwendungen.length} Videos${v.zuletzt ? ', zuletzt ' + new Date(v.zuletzt).toLocaleDateString('de-DE') : ''}: ${esc(v.verwendungen.join(', '))}</div></details>
+    <details style="margin-top:6px"><summary class="small">Ändern</summary>
+      <form class="vchange" data-voice="${esc(v.id)}" style="margin-top:6px"><select name="field"><option value="seed">Seed</option><option value="stretch">Tempo (0,8–1,2)</option><option value="beschreibung">Beschreibung</option><option value="hoerprobe_text">Text der Hörprobe</option></select>
+      <input name="value" required placeholder="neuer Wert"><div class="btns"><button class="btn ghost">Änderung anfordern</button></div>
+      <div class="mute small">Ändert nur diese Stimme. Der PC wendet es beim nächsten Abgleich an; danach muss das Video neu geprüft werden.</div></form></details>
+  </div>`).join('');
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-qseg], [data-qc]'); if (!t) return;
+  if (t.dataset.qseg) { TABS.quality.seg = t.dataset.qseg; render(); } else qcSheet(t.dataset.qc);
+});
+document.addEventListener('submit', async e => {
+  const f = e.target.closest('.vchange'); if (!f) return; e.preventDefault();
+  if (!SB) { toast(`Lokal: python tools/voice/library.py change ${f.dataset.voice} ${f.field.value} "${f.value.value}"`, 6000); return; }
+  const r = await SB.from('voice_change_requests').insert({ voice_id: f.dataset.voice, field: f.field.value, value: f.value.value });
+  toast(r.error ? 'Ging nicht: ' + r.error.message : 'Änderung angefordert – nur diese Stimme wird geändert');
+});
+
