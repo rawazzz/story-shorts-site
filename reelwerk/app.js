@@ -91,7 +91,8 @@ const TABS = {
   },
   publish() {
     title.textContent = 'Veröffentlichen';
-    const F = folders(), open = TABS.publish.open || {};
+    const F = folders(); if (!TABS.publish.open) { TABS.publish.open = {}; F.forEach(f => { if (f.videos.some(v => !doneOn(v.id).length)) TABS.publish.open[f.id] = true; }); }   // folders with videos to upload start open
+    const open = TABS.publish.open;
     const active = F.filter(f => !f.fertig), done = F.filter(f => f.fertig);
     const row = v => `
         <div class="item" data-video="${esc(v.id)}">
@@ -231,8 +232,8 @@ function storySheet(id) {
 let tab = 'home';
 function render() { view.innerHTML = TABS[tab](); document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); scrollTo(0, 0); }
 document.addEventListener('click', e => {
-  const t = e.target.closest('button, [data-video], [data-story], [data-go]'); if (!t) return;
-  if (t.dataset.tab) { tab = t.dataset.tab; render(); }
+  const t = e.target.closest('button, [data-video], [data-story], [data-go], [data-folder]'); if (!t) return;   // 03.12.: [data-folder] was missing, folders could not be opened
+  if (t.dataset.tab) { tab = t.dataset.tab; render(); if (tab === 'publish' && SB) loadCloud().then(() => { if (tab === 'publish') render(); }).catch(() => {}); }   // newly released videos show up without restarting the app
   else if (t.dataset.go) { tab = t.dataset.go; render(); }
   else if (t.dataset.filter) { TABS.publish.filter = t.dataset.filter; render(); }
   else if (t.dataset.folder) { const o = TABS.publish.open = TABS.publish.open || {}; o[t.dataset.folder] = !o[t.dataset.folder]; const y = scrollY; render(); scrollTo(0, y); }
