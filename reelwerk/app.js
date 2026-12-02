@@ -9,6 +9,22 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const view = $('#view'), title = $('#title');
 const D = { videos: [], stories: [], built: '' };
 const PLAT = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube' };
+// Folders for "Veröffentlichen": one per series (story bible), episodes in order; a folder is done when every planned
+// episode exists and is marked as published on at least one platform (publish status, saved per video).
+function folders() {
+  const used = new Set(), out = [];
+  for (const st of D.stories) {
+    const vids = D.videos.filter(v => v.id.includes(st.id)).map(v => {
+      const ep = (st.episodes || []).find(e => e.reel && e.reel.endsWith(v.id)); const m = v.id.match(/-(\d+)$/);
+      return Object.assign(v, { _part: ep ? ep.n : m ? +m[1] : null }); }).sort((a, b) => (a._part || 0) - (b._part || 0));
+    vids.forEach(v => used.add(v.id));
+    const total = Math.max((st.episodes || []).length, st.episodes_planned || 0, vids.length), uploaded = vids.filter(v => doneOn(v.id).length).length;
+    out.push({ id: st.id, title: st.title, serie: true, videos: vids, total, uploaded, missing: Math.max(0, total - vids.length), fertig: total > 0 && uploaded >= total });
+  }
+  const single = D.videos.filter(v => !used.has(v.id)).map(v => Object.assign(v, { _part: null }));
+  if (single.length) { const up = single.filter(v => doneOn(v.id).length).length; out.push({ id: '_single', title: 'Einzelvideos', serie: false, videos: single, total: single.length, uploaded: up, missing: 0, fertig: up >= single.length }); }
+  return out.filter(f => f.videos.length || f.serie).sort((a, b) => a.fertig - b.fertig);
+}
 const fmtDate = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }) : '';
 
 // ---------- publish status (database in cloud mode, this device in local mode) ----------
@@ -75,17 +91,27 @@ const TABS = {
   },
   publish() {
     title.textContent = 'Veröffentlichen';
-    const f = TABS.publish.filter || 'offen';
-    const list = D.videos.filter(v => f === 'offen' ? doneOn(v.id).length === 0 : doneOn(v.id).length > 0);
-    return `
-      <div class="seg"><button data-filter="offen" class="${f === 'offen' ? 'on' : ''}">Bereit</button><button data-filter="fertig" class="${f === 'fertig' ? 'on' : ''}">Veröffentlicht</button></div>
-      ${list.length ? `<div class="card list">${list.map(v => `
+    const F = folders(), open = TABS.publish.open || {};
+    const active = F.filter(f => !f.fertig), done = F.filter(f => f.fertig);
+    const row = v => `
         <div class="item" data-video="${esc(v.id)}">
           <video class="thumb" src="${esc(Object.values(v.files)[0].src)}#t=1.5" preload="metadata" muted playsinline></video>
-          <div class="grow"><div class="title2">${esc(v.title_de)}</div>
+          <div class="grow"><div class="title2">${v._part ? `<span class="pill">Part ${v._part}</span> ` : ''}${esc(v.title_de)}</div>
             <div class="mute small" style="margin-top:4px">${fmtDate(v.date)} · ${Object.keys(v.files).map(k => k.toUpperCase()).join(' + ')}</div>
-            <div style="margin-top:4px">${doneOn(v.id).map(p => `<span class="pill ok">${PLAT[p]}</span>`).join(' ')}</div></div>
-        </div>`).join('')}</div>` : `<div class="empty">${!D.videos.length ? 'Noch keine fertigen Videos (Reelwerk zeigt nur Videos ab dem 1. Dezember).' : f === 'offen' ? 'Alles veröffentlicht. 🎉' : 'Noch nichts als veröffentlicht markiert.'}</div>`}`;
+            <div style="margin-top:4px">${doneOn(v.id).length ? doneOn(v.id).map(p => `<span class="pill ok">${PLAT[p]}</span>`).join(' ') : '<span class="pill warn">noch nicht hochgeladen</span>'}</div></div>
+        </div>`;
+    const folder = f => `
+      <div class="card" style="padding:0;overflow:hidden">
+        <div class="row" data-folder="${esc(f.id)}" style="padding:14px 16px;cursor:pointer">
+          <span style="font-size:26px">${f.fertig ? '✅' : '📁'}</span>
+          <div class="grow"><b>${esc(f.title)}</b><div class="mute small">${f.uploaded} von ${f.total} ${f.serie ? 'Folgen' : 'Videos'} hochgeladen${f.missing ? ` · ${f.missing} noch nicht produziert` : ''}</div>
+            <div class="dbar" style="height:6px;margin:6px 0 0;background:var(--card2)"><i style="display:block;height:100%;width:${f.total ? 100 * f.uploaded / f.total : 0}%;background:${f.fertig ? 'var(--green)' : 'var(--accent)'};border-radius:99px"></i></div></div>
+          <span class="pill ${f.fertig ? 'ok' : ''}">${f.fertig ? 'fertig' : open[f.id] ? '▲' : '▼'}</span></div>
+        ${open[f.id] ? `<div class="list" style="padding:0 16px 8px">${f.videos.map(row).join('') || '<div class="mute small" style="padding:8px 0">Noch keine fertige Folge.</div>'}</div>` : ''}
+      </div>`;
+    if (!D.videos.length) return '<div class="empty">Noch keine fertigen Videos (Reelwerk zeigt nur Videos ab dem 1. Dezember).</div>';
+    return `${active.map(folder).join('') || '<div class="empty">Alles hochgeladen. 🎉</div>'}
+      ${done.length ? `<h2>Fertig (${done.length})</h2>${done.map(folder).join('')}` : ''}`;
   },
   settings() {
     title.textContent = 'Mehr';
@@ -209,6 +235,7 @@ document.addEventListener('click', e => {
   if (t.dataset.tab) { tab = t.dataset.tab; render(); }
   else if (t.dataset.go) { tab = t.dataset.go; render(); }
   else if (t.dataset.filter) { TABS.publish.filter = t.dataset.filter; render(); }
+  else if (t.dataset.folder) { const o = TABS.publish.open = TABS.publish.open || {}; o[t.dataset.folder] = !o[t.dataset.folder]; const y = scrollY; render(); scrollTo(0, y); }
   else if (t.dataset.video) videoSheet(t.dataset.video);
   else if (t.dataset.story) storySheet(t.dataset.story);
   else if (t.dataset.lang) videoSheet($('#sheet-body').dataset.id, t.dataset.lang);
