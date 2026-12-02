@@ -248,7 +248,7 @@ R.postPlat = 'tiktok';
 function postingHTML(P) {
   if (!P) return '<h2>Best Posting Time</h2><div class="card mute small">Wird mit dem nächsten Radar-Zyklus berechnet.</div>';
   const k = R.postPlat, x = P.plattformen[k], dg = x.datengrundlage;
-  return `<h2>Best Posting Time</h2>
+  return `<h2>Wann posten? (live)</h2>${postingNowHTML(P, PNOW_PLAT)}<h2>Best Posting Time</h2>
     <div class="seg">${Object.entries(P.plattformen).map(([id, p]) => `<button data-pplat="${id}" class="${id === k ? 'on' : ''}">${esc(p.label.replace(' Reels', '').replace(' Shorts', ''))}</button>`).join('')}</div>
     <div class="card small">
       <div class="stats" style="grid-template-columns:1fr 1fr">

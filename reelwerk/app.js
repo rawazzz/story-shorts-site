@@ -25,6 +25,34 @@ function folders() {
   if (single.length) { const up = single.filter(v => doneOn(v.id).length).length; out.push({ id: '_single', title: 'Einzelvideos', serie: false, videos: single, total: single.length, uploaded: up, missing: 0, fertig: up >= single.length }); }
   return out.filter(f => f.videos.length || f.serie).sort((a, b) => a.fertig - b.fertig);
 }
+
+// ---------- live posting time (Rawaz 03.12.): how good is right now, best remaining time today – advisor only ----------
+let POSTING = null, PNOW_PLAT = 'tiktok';
+function berlinNow() { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { iso: `${p.year}-${p.month}-${p.day}T${p.hour === '24' ? '00' : p.hour}:${p.minute}`, date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour === '24' ? '00' : p.hour}:${p.minute}` }; }
+function postingNowHTML(P, plat) {
+  const x = P && P.plattformen && P.plattformen[plat], k = x && x.kurve; if (!k) return '<div class="card mute small">Posting-Zeit: wird mit dem nächsten Radar-Lauf berechnet.</div>';
+  const now = berlinNow(), toMin = s => Date.parse(s + ':00Z') / 60000, i0 = Math.floor((toMin(now.iso) - toMin(k.ab)) / k.schritt_min);
+  if (i0 < 0 || i0 >= k.werte.length) return '<div class="card mute small">Posting-Zeit: Daten zu alt – der nächste Radar-Lauf rechnet neu.</div>';
+  const slotTime = i => { const d = new Date((toMin(k.ab) + i * k.schritt_min) * 60000); return { date: d.toISOString().slice(0, 10), hm: d.toISOString().slice(11, 16) }; };
+  const today = []; for (let i = i0; i < k.werte.length && slotTime(i).date === now.date; i++) today.push(i);
+  const cur = k.werte[i0], best = today.reduce((b, i) => k.werte[i] > k.werte[b] ? i : b, i0), bt = slotTime(best), mins = Math.max(0, (best - i0) * k.schritt_min - (toMin(now.iso) - toMin(k.ab)) % k.schritt_min);
+  const word = v => v >= 8 ? 'sehr gut' : v >= 6.5 ? 'gut' : v >= 5 ? 'okay' : 'schwach', col = v => v >= 8 ? 'var(--green)' : v >= 6.5 ? '#9be37b' : v >= 5 ? '#f2c94c' : '#ff8a80';
+  const inT = mins < 30 ? 'jetzt!' : `in ${Math.floor(mins / 60) ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min`;
+  const max = Math.max(...today.map(i => k.werte[i]), 1);
+  const bars = today.map(i => `<i title="${slotTime(i).hm}" style="flex:1;height:${Math.round(8 + 46 * k.werte[i] / max)}px;background:${i === best ? 'var(--green)' : i === i0 ? 'var(--accent)' : 'var(--card2)'};border-radius:3px"></i>`).join('');
+  return `<div class="card small" id="postnow">
+    <div class="seg" style="margin-bottom:8px">${Object.entries(P.plattformen).map(([id, p]) => `<button data-pnow="${id}" class="${id === plat ? 'on' : ''}">${esc(p.label.replace(' Reels', '').replace(' Shorts', ''))}</button>`).join('')}</div>
+    <div class="row"><span class="grow">🕒 <b>Jetzt (${now.hm})</b></span><b style="color:${col(cur)}">${cur}/10 · ${word(cur)}</b></div>
+    <div class="row" style="margin-top:6px"><span class="grow">⭐ <b>Beste Zeit heute</b></span><b>${bt.hm} Uhr · ${k.werte[best]}/10</b></div>
+    <div class="mute" style="margin-top:2px;text-align:right">${best === i0 ? 'Jetzt ist die beste Zeit für heute – posten!' : inT}</div>
+    <div style="display:flex;align-items:flex-end;gap:2px;height:56px;margin-top:8px">${bars}</div>
+    <div class="row mute" style="margin-top:2px"><span class="grow">${now.hm}</span><span>24:00</span></div>
+    <div class="mute" style="margin-top:6px">${x.vorlaeufig ? 'vorläufig (noch keine 5 eigenen Videos mit Zahlen) · ' : ''}Nur Empfehlung – Reelwerk postet nichts.</div></div>`;
+}
+async function loadPosting() { if (!SB) return; try { const r = await SB.from('radar_state').select('data').eq('key', 'posting'); if (!r.error && r.data[0]) POSTING = r.data[0].data; } catch (e) {} }
+setInterval(() => { const el = document.getElementById('postnow'); if (el && POSTING) el.outerHTML = postingNowHTML(POSTING, PNOW_PLAT); }, 30000);   // live: updates every 30 s
+document.addEventListener('click', e => { const b = e.target.closest('[data-pnow]'); if (b) { PNOW_PLAT = b.dataset.pnow; const el = document.getElementById('postnow'); if (el) el.outerHTML = postingNowHTML(POSTING, PNOW_PLAT); } });
 const fmtDate = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }) : '';
 
 // ---------- publish status (database in cloud mode, this device in local mode) ----------
@@ -111,7 +139,7 @@ const TABS = {
         ${open[f.id] ? `<div class="list" style="padding:0 16px 8px">${f.videos.map(row).join('') || '<div class="mute small" style="padding:8px 0">Noch keine fertige Folge.</div>'}</div>` : ''}
       </div>`;
     if (!D.videos.length) return '<div class="empty">Noch keine fertigen Videos (Reelwerk zeigt nur Videos ab dem 1. Dezember).</div>';
-    return `${active.map(folder).join('') || '<div class="empty">Alles hochgeladen. 🎉</div>'}
+    return `${POSTING ? '<h2>Wann posten?</h2>' + postingNowHTML(POSTING, PNOW_PLAT) : ''}${active.map(folder).join('') || '<div class="empty">Alles hochgeladen. 🎉</div>'}
       ${done.length ? `<h2>Fertig (${done.length})</h2>${done.map(folder).join('')}` : ''}`;
   },
   settings() {
@@ -233,7 +261,7 @@ let tab = 'home';
 function render() { view.innerHTML = TABS[tab](); document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); scrollTo(0, 0); }
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-video], [data-story], [data-go], [data-folder]'); if (!t) return;   // 03.12.: [data-folder] was missing, folders could not be opened
-  if (t.dataset.tab) { tab = t.dataset.tab; render(); if (tab === 'publish' && SB) loadCloud().then(() => { if (tab === 'publish') render(); }).catch(() => {}); }   // newly released videos show up without restarting the app
+  if (t.dataset.tab) { tab = t.dataset.tab; render(); if (tab === 'publish' && SB) Promise.all([loadCloud(), loadPosting()]).then(() => { if (tab === 'publish') render(); }).catch(() => {}); }   // newly released videos show up without restarting the app
   else if (t.dataset.go) { tab = t.dataset.go; render(); }
   else if (t.dataset.filter) { TABS.publish.filter = t.dataset.filter; render(); }
   else if (t.dataset.folder) { const o = TABS.publish.open = TABS.publish.open || {}; o[t.dataset.folder] = !o[t.dataset.folder]; const y = scrollY; render(); scrollTo(0, y); }
@@ -298,7 +326,7 @@ async function boot() {
       const { data } = await SB.auth.getSession();
       if (!data.session) return loginView();
       USER = data.session.user;
-      await loadCloud();
+      await loadCloud(); await loadPosting();
     } else await loadLocal();
   } catch (e) { view.innerHTML = `<div class="empty">Daten konnten nicht geladen werden.<br>${esc(e.message)}</div>`; return; }
   document.querySelector('.tabs').hidden = false;
