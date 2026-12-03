@@ -25,7 +25,7 @@ async function loadDirector() {
       DIR.requests = q.error ? [] : q.data;
     }
     DIR.loadedAt = new Date().toISOString();
-    if (!DIR.sel || !DIR.list.find(d => d.video === DIR.sel)) DIR.sel = (DIR.list.find(d => d.analyse) || DIR.list[0] || {}).video || null;
+    if (!DIR.sel || !DIR.list.find(d => d.video === DIR.sel)) DIR.sel = (DIR.list.find(d => d.review_kopie) || DIR.list.find(d => d.analyse) || DIR.list[0] || {}).video || null;
   } catch (e) { DIR.err = /does not exist|PGRST205|schema cache/.test(e.message || '') ? 'Die Director-Tabellen fehlen noch: app/supabase/director.sql einmal im Supabase SQL Editor ausführen. Bis dahin zeigt die App nichts Live.' : (e.message || String(e)); }
 }
 
@@ -107,9 +107,34 @@ function animateDir() {
   document.querySelectorAll('.dnum').forEach(t => { const to = parseFloat(t.dataset.to); if (isNaN(to)) return; const t0 = performance.now();
     const step = n => { const k = Math.min(1, (n - t0) / 900); t.textContent = (to * (1 - Math.pow(1 - k, 3))).toFixed(1); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); });
 }
+// ---------- finished videos waiting for approval, on top of "Veröffentlichen" (Rawaz 03.12.: he looked there and found nothing) ----------
+const pubOpen = id => DIR.requests.find(r => r.video_id === id && ['offen', 'laeuft'].includes(r.status));
+function pubReviews() {
+  const L = DIR.list.filter(d => d.review_kopie); if (!L.length) return '';
+  return `<h2>🎬 Wartet auf deine Freigabe (${L.length})</h2>` + L.map(d => { const b = pubOpen(d.video);
+    return `<div class="card"><b>${esc(d.video.replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/-/g, ' '))}</b> <span class="pill">${d.analyse ? d.analyse.viral_score : '–'}/10</span>
+      ${d._reviewUrl ? `<video class="player" controls playsinline preload="metadata" src="${esc(d._reviewUrl)}#t=1.5"></video>` : '<div class="mute small">Video konnte nicht geladen werden – Tab neu öffnen.</div>'}
+      ${b ? '<div class="mute small" style="margin-top:8px">Wird gerade verarbeitet …</div>' : `<input data-pnote="${esc(d.video)}" placeholder="Was soll geändert werden? (nur bei Ablehnen nötig)">
+      <div class="btns" style="grid-template-columns:1fr 1fr"><button class="btn dbtn" data-pub="freigabe" data-vid="${esc(d.video)}">✅ Freigeben</button><button class="btn ghost" data-pub="ablehnen" data-vid="${esc(d.video)}">Ablehnen</button></div>`}</div>`; }).join('');
+}
+const _publish = TABS.publish;
+TABS.publish = function () { return pubReviews() + _publish.call(TABS); };
+const pubBusy = () => [...document.querySelectorAll('#view video')].some(v => !v.paused || (v.classList.contains('player') && v.currentTime > 2)) || !!(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.pnote);
+async function pubRefresh() { await Promise.all([loadDirector(), loadCloud().catch(() => {})]); if (tab === 'publish' && $('#sheet').hidden && !pubBusy()) { const y = scrollY; render(); scrollTo(0, y); } }
+document.addEventListener('click', async e => {
+  const tb = e.target.closest('[data-tab="publish"]'); if (tb && SB) { pubRefresh(); return; }
+  const t = e.target.closest('[data-pub]'); if (!t || !SB) return;
+  const id = t.dataset.vid, note = ((document.querySelector(`[data-pnote="${id}"]`) || {}).value || '').trim() || null;
+  if (t.dataset.pub === 'ablehnen' && !note) { toast('Bitte kurz notieren, was nicht passt'); return; }
+  t.disabled = true;
+  const r = await SB.from('director_requests').insert({ video_id: id, aktion: t.dataset.pub, note });
+  if (r.error) { t.disabled = false; toast('Ging nicht: ' + r.error.message); return; }
+  toast(t.dataset.pub === 'freigabe' ? 'Freigegeben – erscheint gleich unten im Ordner' : 'Abgelehnt – wird überarbeitet');
+  await pubRefresh(); let n = 0; const iv = setInterval(async () => { await pubRefresh(); if (++n > 20 || !pubOpen(id)) clearInterval(iv); }, 10000);   // until the PC is done
+});
 // tab hooks: animate on render, poll every 5 s while the Director tab is open (no sheet open)
 const _render = render;
-render = function () { if (tab === 'director' && !DIR.loadedAt) { loadDirector().then(render); return; } _render(); if (tab === 'director') { animateDir(); clearInterval(DIR.timer); DIR.timer = setInterval(async () => { if (tab !== 'director' || !$('#sheet').hidden) return; const v = document.querySelector('.dir video'); if ((v && (!v.paused || v.currentTime > 0)) || (document.activeElement && document.activeElement.id === 'dnote')) return; const y = scrollY; await loadDirector(); view.innerHTML = TABS.director(); scrollTo(0, y); document.querySelectorAll('.dval').forEach(c => c.style.strokeDashoffset = c.dataset.off); document.querySelectorAll('.dnum').forEach(t => { if (t.dataset.to) t.textContent = parseFloat(t.dataset.to).toFixed(1); }); }, 5000); } else clearInterval(DIR.timer); };
+render = function () { if (tab === 'publish' && SB && !DIR.pubLoaded) { DIR.pubLoaded = true; setTimeout(pubRefresh, 0); } if (tab === 'director' && !DIR.loadedAt) { loadDirector().then(render); return; } _render(); if (tab === 'director') { animateDir(); clearInterval(DIR.timer); DIR.timer = setInterval(async () => { if (tab !== 'director' || !$('#sheet').hidden) return; const v = document.querySelector('.dir video'); if ((v && (!v.paused || v.currentTime > 0)) || (document.activeElement && document.activeElement.id === 'dnote')) return; const y = scrollY; await loadDirector(); view.innerHTML = TABS.director(); scrollTo(0, y); document.querySelectorAll('.dval').forEach(c => c.style.strokeDashoffset = c.dataset.off); document.querySelectorAll('.dnum').forEach(t => { if (t.dataset.to) t.textContent = parseFloat(t.dataset.to).toFixed(1); }); }, 5000); } else clearInterval(DIR.timer); };
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-dsel], [data-dk], [data-dreq]'); if (!t) return;
   if (t.dataset.dsel) { DIR.sel = t.dataset.dsel; render(); return; }
